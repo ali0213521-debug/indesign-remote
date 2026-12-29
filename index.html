@@ -1,0 +1,53 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>تشغيل سكريبتات إنديزاين</title>
+<style>
+:root{--bg:#eef0f3;--card:#fff;--ink:#1c1f26;--ac:#a3195b;--line:#d5d9e0;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1a1c22;--card:#242730;--ink:#eceef2;--ac:#ff6fae;--line:#3a3e4a;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Segoe UI",Tahoma,sans-serif}
+main{max-width:900px;margin:auto;padding:16px}h1{border-bottom:4px solid var(--ac)}
+section{background:var(--card);padding:16px;margin:16px 0;overflow-x:auto}
+input,select,button{font:inherit;padding:8px;margin:4px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button,a.dl{border-color:var(--ac);color:var(--ac);cursor:pointer}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:right}
+</style></head><body><main>
+<h1>تشغيل سكريبتات إنديزاين عن بعد</h1>
+<p><a class="dl" href="agent.zip" download>تحميل أداة الربط لويندوز</a></p>
+<section id="login"><input id="em" type="email" placeholder="البريد"><input id="pw" type="password" placeholder="كلمة المرور"><button id="go">دخول</button></section>
+<p id="msg" role="status"></p>
+<div id="app" hidden>
+<section><h2>الحواسيب</h2><table id="pcs"></table></section>
+<section><h2>المستخدمون</h2><table id="users"></table></section>
+<section><h2>سجل التنفيذ</h2><table id="jobs"></table></section></div>
+</main><script src="config.js"></script><script>
+const $=id=>document.getElementById(id);let S=null,timer,picked={};
+async function auth(type,body){
+ const r=await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${type}`,{method:"POST",headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ if(!r.ok)throw Error("تعذر الدخول، تحقق من البريد وكلمة المرور");
+ S=await r.json();S.exp=Date.now()+(S.expires_in-60)*1000}
+async function api(path,opt={}){
+ if(Date.now()>S.exp)await auth("refresh_token",{refresh_token:S.refresh_token});
+ const r=await fetch(SUPABASE_URL+"/rest/v1/"+path,{...opt,headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+S.access_token,"Content-Type":"application/json"}});
+ if(!r.ok)throw Error("خطأ من قاعدة البيانات: "+r.status);
+ return r.status==200?r.json():null}
+function row(t,cells,tag="td"){const tr=t.insertRow();for(const c of cells){const e=document.createElement(tag);e.append(c??"");tr.append(e)}}
+function select(list,key){const s=document.createElement("select");s.dataset.k=key;
+ for(const v of list||[])s.add(new Option(v,v));if((list||[]).includes(picked[key]))s.value=picked[key];
+ s.onchange=()=>picked[key]=s.value;return s}
+async function load(){
+ if(document.activeElement.tagName=="SELECT")return;
+ const [m,a,j]=await Promise.all([api("members?select=*"),api("agents?select=*&order=host"),api("jobs?select=*&order=id.desc&limit=20")]);
+ const names=Object.fromEntries(m.map(x=>[x.id,x.name]));
+ const P=$("pcs");P.textContent="";row(P,["الحاسوب","المالك","الحالة","الإصدار","السكريبت",""],"th");
+ for(const p of a){const on=Date.now()-new Date(p.last_seen)<60000,mine=p.owner==S.user.id;
+  const v=select(p.versions,p.id+"v"),s=select(p.scripts,p.id+"s"),b=document.createElement("button");
+  b.textContent="تشغيل";b.disabled=!(on&&mine&&s.value&&v.value);
+  b.onclick=async()=>{b.disabled=true;try{await api("jobs",{method:"POST",body:JSON.stringify({agent:p.id,script:s.value,version:v.value})});$("msg").textContent="أُرسل الأمر"}catch(e){$("msg").textContent=e.message}};
+  row(P,[p.host,names[p.owner],on?(p.running?"متصل، إنديزاين مفتوح":"متصل"):"غير متصل",v,s,b])}
+ const U=$("users");U.textContent="";for(const u of m)row(U,[u.name]);
+ const J=$("jobs");J.textContent="";const st={pending:"بالانتظار",running:"قيد التنفيذ",done:"تم",error:"فشل"};
+ for(const x of j)row(J,[x.script,x.version,st[x.status],x.result,new Date(x.created).toLocaleString("ar")])}
+$("go").onclick=async()=>{try{await auth("password",{email:$("em").value,password:$("pw").value});
+ $("login").hidden=true;$("app").hidden=false;$("msg").textContent="";
+ const tick=async()=>{try{await load()}catch(e){$("msg").textContent=e.message}timer=setTimeout(tick,5000)};tick()
+}catch(e){$("msg").textContent=e.message}};
+</script></body></html>
